@@ -175,52 +175,64 @@ header nav,footer,#dock,#transport,#pad,#zpad{transition:opacity .36s cubic-bezi
   styleTag.textContent="#load i:before{display:none!important}";
   document.head.appendChild(styleTag);
 
-  try{
-    var isMob=location.hash==="#mobile"||(location.hash!=="#full"&&window.__isMobileCampus&&window.__isMobileCampus());
-    if(pEl)pEl.textContent=isMob?"正在加载手机端轻量三维校园 (0%)...":"正在连接并下载校区三维数据 (0%)...";
-    var urls=isMob?["./campus-data-mobile.txt"]:["./campus-data-1.txt","./campus-data-2.txt"];
-    var totalAll=isMob?6248577:27777089;
-    var parts=[];
-    var loaded=0,lastPct=-1;
-    for(var ui=0;ui<urls.length;ui++){
-      var u=urls[ui];
-      var resp=await fetch(u);
-      if(!resp.ok)throw new Error(u+" HTTP "+resp.status);
-      if(resp.body&&typeof TextDecoder!=="undefined"){
-        var reader=resp.body.getReader();
-        var dec=new TextDecoder();
-        while(true){
-          var step=await reader.read();
-          if(step.done)break;
-          var value=step.value;
-          loaded+=value.byteLength;
-          parts.push(dec.decode(value,{stream:true}));
-          var pct=Math.min(99,Math.round(loaded/totalAll*100));
-          if(pct!==lastPct){
-            lastPct=pct;
-            if(dlBar)dlBar.style.width=Math.max(4,pct)+"%";
-            if(pEl)pEl.textContent=(isMob?"正在下载轻量校园资源 (":"正在下载校区三维资源 (")+pct+"%)...";
-          }
-        }
-        parts.push(dec.decode());
-      }else{
-        var txt=await resp.text();
-        loaded+=txt.length;
-        parts.push(txt);
-      }
+  // Both render profiles use the same published campus dataset.
+  // Keep the URL intact so site, visit and mode survive a network retry.
+  async function loadCampus(attempt){
+    const controller=new AbortController();
+    let timeout;
+    function armTimeout(){
+      clearTimeout(timeout);
+      timeout=setTimeout(()=>controller.abort(),30000);
     }
-    if(dlBar)dlBar.style.width="100%";
+    function progress(percent){
+      if(dlBar)dlBar.style.width=Math.max(4,percent)+"%";
+      if(pEl)pEl.textContent=(attempt?"正在重试加载校园":"正在加载校园")+" ("+percent+"%)";
+    }
+    progress(0);
+    armTimeout();
+    try{
+      const response=await fetch("./campus-data-mobile.txt",{
+        signal:controller.signal,cache:attempt?"reload":"default"
+      });
+      if(!response.ok)throw Error("HTTP "+response.status);
+      let data;
+      if(response.body&&typeof TextDecoder!=="undefined"){
+        const reader=response.body.getReader(),decoder=new TextDecoder(),parts=[];
+        let loaded=0,last=0;
+        while(true){
+          const {done,value}=await reader.read();
+          if(done)break;
+          armTimeout();
+          loaded+=value.byteLength;
+          parts.push(decoder.decode(value,{stream:true}));
+          const pct=Math.min(99,Math.round(loaded*100/6248577));
+          if(pct!==last){progress(pct);last=pct}
+        }
+        parts.push(decoder.decode());
+        data=JSON.parse(parts.join(""));
+      }else data=await response.json();
+      if(!data||!data.files||!data.near||!data.near[3]||!data.far||!data.far[3]||!data.s||!data.lakes||!data.sky)
+        throw Error("地图数据不完整");
+      progress(100);
+      return data;
+    }finally{clearTimeout(timeout)}
+  }
+  try{
+    try{window.DATA=await loadCampus(0)}
+    catch(first){console.warn("Campus load retry",first);window.DATA=await loadCampus(1)}
     if(pEl)pEl.textContent="正在解析地形、建筑与光照...";
-    await new Promise(function(r){setTimeout(r,16);});
-    var rawJson=parts.join("");
-    parts.length=0;
-    window.DATA=JSON.parse(rawJson);
-    rawJson="";
+    await new Promise(resolve=>setTimeout(resolve,16));
     window.__bootCampus();
   }catch(err){
     console.error(err);
-    if(!isMob){location.hash="#mobile";location.reload();return;}
-    if(loadEl)loadEl.innerText="加载三维数据失败，若在微信/抖音内打开可点右上角「在浏览器打开」，或刷新页面重试。\n"+(err&&err.message?err.message:String(err));
+    if(loadEl){
+      loadEl.textContent="校园加载失败 · "+(err.name==="AbortError"?"连接超时":err.message);
+      const retry=document.createElement("button");
+      retry.textContent="重新加载";
+      retry.style.cssText="padding:12px 22px;margin-top:16px;border:1px solid;border-radius:12px";
+      retry.onclick=()=>location.reload();
+      loadEl.appendChild(retry);
+    }
   }
 })();
 window.__bootCampus=function(){/**
