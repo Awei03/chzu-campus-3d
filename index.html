@@ -4968,26 +4968,37 @@ function lookDelta(dx,dy){
  Vi=ht(Vi-dy*.00325*br/60,ai()?($t.firstPerson?-1.84:-1.12):-1.49,ai()?($t.firstPerson?1.45:.18):1.49);
  Ki()
 }
+let mouseFollow=null;
 function freeMouse(){
+ mouseFollow=null;
  if(document.pointerLockElement===S)document.exitPointerLock()
 }
 document.addEventListener("pointerlockchange",()=>{
  t=null;_ptrs.clear();_pinchD=0;
  if(document.pointerLockElement===S){
    if(document.hidden||!ae("modal").hidden||Dt==="movie")freeMouse()
- }else resetMotion()
+ }else {mouseFollow=null;resetMotion()}
 });
 document.addEventListener("mousemove",ev=>{
  if(document.pointerLockElement===S&&!document.hidden&&ae("modal").hidden&&Dt!=="movie")
    lookDelta(ev.movementX,ev.movementY)
 });
 window.addEventListener("blur",freeMouse);
+S.onpointerleave=()=>{if(mouseFollow)mouseFollow.x=null};
+
 S.onpointerdown=R=>{
  if(document.pointerLockElement===S)return;
- if(R.pointerType==="mouse"&&R.button===0&&S.requestPointerLock&&Dt!=="movie"&&ae("modal").hidden){
-   try{S.requestPointerLock()?.catch(()=>{})}catch{}
+ if(R.pointerType!=="mouse")mouseFollow=null;
+ if(R.pointerType==="mouse"&&R.button===0&&Dt!=="movie"&&ae("modal").hidden){
+   mouseFollow={x:R.clientX,y:R.clientY};
+   try{S.requestPointerLock?.()?.catch(()=>{})}catch{}
  }
- ae("weatherPanel").hidden=!0,_ptrs.set(R.pointerId,{x:R.clientX,y:R.clientY});if(_ptrs.size===2){let ps=Array.from(_ptrs.values());_pinchD=lt(ps[0].x-ps[1].x,ps[0].y-ps[1].y),t=null;return}t={id:R.pointerId,x:R.clientX,y:R.clientY,ox:R.clientX,oy:R.clientY,m:!1};try{S.setPointerCapture(R.pointerId)}catch(_e){}S.focus()},S.onpointermove=R=>{if(document.pointerLockElement===S)return;if(_ptrs.has(R.pointerId))_ptrs.set(R.pointerId,{x:R.clientX,y:R.clientY});if(_ptrs.size===2){let ps=Array.from(_ptrs.values()),nd=lt(ps[0].x-ps[1].x,ps[0].y-ps[1].y);if(_pinchD>8&&nd>8){let delta=(_pinchD-nd)*1.8;g(),ai()?(!$t.firstPerson&&($t.zoom=ht($t.zoom+delta*.0022,.61,2.3))):br=ht(br+delta*.065,30,92),Ki()}_pinchD=nd;return}!t||t.id!==R.pointerId||((t.m||lt(R.clientX-t.ox,R.clientY-t.oy)>5)&&(t.m=!0,g()),t.m&&(lookDelta(R.clientX-t.x,R.clientY-t.y),t.x=R.clientX,t.y=R.clientY))};let _endPtr=R=>{_ptrs.delete(R.pointerId);if(_ptrs.size<2)_pinchD=0;if(t&&t.id===R.pointerId)t=null};S.onpointercancel=S.onpointerup=_endPtr,S.onwheel=R=>{g(),ai()?(!$t.firstPerson&&($t.zoom=ht($t.zoom+R.deltaY*.001,.61,2.3))):br=ht(br+R.deltaY*.027,30,92),Ki()},ae("pad").onpointerdown=R=>{_padActive=R.pointerId;try{ae("pad").setPointerCapture(R.pointerId)}catch(_e){}w(R)};function w(R){if(_padActive!==R.pointerId)return;let D=ae("pad").getBoundingClientRect(),A=R.clientX-D.left-D.width/2,L=R.clientY-D.top-D.height/2,U=Ae(33,lt(A,L));e.x=A/U,e.z=-L/U,ae("pad").children[0].style.transform="translate("+e.x*28+"px,"+-e.z*28+"px)"}let _rstPad=R=>{if(_padActive===R.pointerId||R.type==="lostpointercapture"){_padActive=!1,e.x=e.z=0,ae("pad").children[0].style.transform="none"}};ae("pad").onpointermove=w,ae("pad").onpointerup=ae("pad").onpointercancel=ae("pad").onlostpointercapture=_rstPad;for(let[R,D]of[["up",1],["down",-1]])ae(R).onpointerdown=A=>{try{ae(R).setPointerCapture(A.pointerId)}catch(_e){}e.v=D},ae(R).onpointerup=ae(R).onpointercancel=ae(R).onlostpointercapture=()=>e.v=0;window.addEventListener("keydown",R=>{let D=R.code;if(D==="Escape"){if(document.pointerLockElement===S){freeMouse();return}s?v():!ae("modal").hidden||!ae("weatherPanel").hidden?u():g();return}if(!ae("modal").hidden){D==="KeyM"&&u();return}if(ai()&&D==="KeyE"&&!R.ctrlKey&&!R.metaKey&&!R.altKey){R.preventDefault();if(!R.repeat)fireWeb();return}if(ai()&&(D==="Space"||D==="KeyC")&&!R.ctrlKey&&!R.metaKey&&!R.altKey){
+ ae("weatherPanel").hidden=!0,_ptrs.set(R.pointerId,{x:R.clientX,y:R.clientY});if(_ptrs.size===2){let ps=Array.from(_ptrs.values());_pinchD=lt(ps[0].x-ps[1].x,ps[0].y-ps[1].y),t=null;return}t={id:R.pointerId,x:R.clientX,y:R.clientY,ox:R.clientX,oy:R.clientY,m:!1};try{S.setPointerCapture(R.pointerId)}catch(_e){}S.focus()},S.onpointermove=R=>{if(document.pointerLockElement===S)return;
+ if(mouseFollow&&R.pointerType==="mouse"&&ae("modal").hidden&&Dt!=="movie"){
+   if(mouseFollow.x!==null)lookDelta(R.clientX-mouseFollow.x,R.clientY-mouseFollow.y);
+   mouseFollow.x=R.clientX;mouseFollow.y=R.clientY;return
+ }
+ if(_ptrs.has(R.pointerId))_ptrs.set(R.pointerId,{x:R.clientX,y:R.clientY});if(_ptrs.size===2){let ps=Array.from(_ptrs.values()),nd=lt(ps[0].x-ps[1].x,ps[0].y-ps[1].y);if(_pinchD>8&&nd>8){let delta=(_pinchD-nd)*1.8;g(),ai()?(!$t.firstPerson&&($t.zoom=ht($t.zoom+delta*.0022,.61,2.3))):br=ht(br+delta*.065,30,92),Ki()}_pinchD=nd;return}!t||t.id!==R.pointerId||((t.m||lt(R.clientX-t.ox,R.clientY-t.oy)>5)&&(t.m=!0,g()),t.m&&(lookDelta(R.clientX-t.x,R.clientY-t.y),t.x=R.clientX,t.y=R.clientY))};let _endPtr=R=>{_ptrs.delete(R.pointerId);if(_ptrs.size<2)_pinchD=0;if(t&&t.id===R.pointerId)t=null};S.onpointercancel=S.onpointerup=_endPtr,S.onwheel=R=>{g(),ai()?(!$t.firstPerson&&($t.zoom=ht($t.zoom+R.deltaY*.001,.61,2.3))):br=ht(br+R.deltaY*.027,30,92),Ki()},ae("pad").onpointerdown=R=>{_padActive=R.pointerId;try{ae("pad").setPointerCapture(R.pointerId)}catch(_e){}w(R)};function w(R){if(_padActive!==R.pointerId)return;let D=ae("pad").getBoundingClientRect(),A=R.clientX-D.left-D.width/2,L=R.clientY-D.top-D.height/2,U=Ae(33,lt(A,L));e.x=A/U,e.z=-L/U,ae("pad").children[0].style.transform="translate("+e.x*28+"px,"+-e.z*28+"px)"}let _rstPad=R=>{if(_padActive===R.pointerId||R.type==="lostpointercapture"){_padActive=!1,e.x=e.z=0,ae("pad").children[0].style.transform="none"}};ae("pad").onpointermove=w,ae("pad").onpointerup=ae("pad").onpointercancel=ae("pad").onlostpointercapture=_rstPad;for(let[R,D]of[["up",1],["down",-1]])ae(R).onpointerdown=A=>{try{ae(R).setPointerCapture(A.pointerId)}catch(_e){}e.v=D},ae(R).onpointerup=ae(R).onpointercancel=ae(R).onlostpointercapture=()=>e.v=0;window.addEventListener("keydown",R=>{let D=R.code;if(D==="Escape"){if(mouseFollow||document.pointerLockElement===S){freeMouse();return}s?v():!ae("modal").hidden||!ae("weatherPanel").hidden?u():g();return}if(!ae("modal").hidden){D==="KeyM"&&u();return}if(ai()&&D==="KeyE"&&!R.ctrlKey&&!R.metaKey&&!R.altKey){R.preventDefault();if(!R.repeat)fireWeb();return}if(ai()&&(D==="Space"||D==="KeyC")&&!R.ctrlKey&&!R.metaKey&&!R.altKey){
  R.preventDefault();if(!R.repeat)walkAction(D);return}
  if(!R.repeat&&!R.ctrlKey&&!R.metaKey&&!R.altKey&&["KeyV","KeyF"].includes(D)){
  R.preventDefault();
