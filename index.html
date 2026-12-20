@@ -4401,65 +4401,228 @@ function launchArcade(){
  a.shot={path,from,total:reach,left:reach,hit:reach<length-.02||o.distanceTo(target)<129.99,trail:0};a.cool=.96;
  window.arcadeSound?.(false)
 }
-// Cut the struck box into up to six intact slabs. Original instance slots are
-// disabled in both the visible data and the source used for distance culling.
-function fracture(point){
- const pending=new Map(),a=arcade;
- let count=0;
- for(const batch of Wi.children){
-   if(!batch.visible||!batch.isInstancedMesh||batch.geometry!==ca||batch.name==="lawn")continue;
-   const m=batch.instanceMatrix.array;
-   for(let k=0;k<batch.count*16&&count<220;k+=16){
-     const x=point.x-m[k+12],y=point.y-m[k+13],z=point.z-m[k+14];
-     if(Math.abs(x)>140||Math.abs(z)>140)continue;
-     if(Math.abs(x)>3+(Math.abs(m[k])+Math.abs(m[k+4])+Math.abs(m[k+8]))*.5||
-        Math.abs(z)>3+(Math.abs(m[k+2])+Math.abs(m[k+6])+Math.abs(m[k+10]))*.5)continue;
-     const bounds=[],clip=[];let ds=0,valid=true;
-     for(let j=k;j<k+12;j+=4){
-       const len=Math.hypot(m[j],m[j+1],m[j+2]);if(len<.001){valid=false;break}
-       const q=(x*m[j]+y*m[j+1]+z*m[j+2])/len;
-       ds+=Math.max(0,Math.abs(q)-len/2)**2;
-       bounds.push([-.5,.5]);clip.push([Math.max(-.5,(q-2.45)/len),Math.min(.5,(q+2.45)/len)])
+// Procedural interiors are fictional. All dimensions are in scene units.
+const halls=[],scarMaterials=new Map();
+function hallAt(x,z,y,walk){
+ for(const h of halls){
+   const dx=x-h.p.x,dz=z-h.p.z,d=dx*h.nx+dz*h.nz,u=dz*h.nx-dx*h.nz;
+   if(d< -h.apron||d>h.depth+.12||Math.abs(u)>h.w+.15)continue;
+   if(y!=null&&(y<h.floor-.4||y>h.floor+4.5))continue;
+   const pad=walk?.51:.17;
+   if(d<1+pad){
+     if(Math.abs(u)>2.8)continue;
+     if(y==null){if(Math.abs(u)<1.9)return h;continue}
+     const dy=y-h.p.y;
+     if(Math.abs(u)>1.95-pad||dy>1.96-pad||dy< -2.15)continue;
+   }else if(d>h.depth-pad||Math.abs(u)>h.w-pad-.48||y>h.floor+3.64-pad)continue;
+   if(y!=null&&d>h.depth-1.92-pad&&Math.abs(u)<1.58+pad&&y<h.floor+2.04)continue;
+   return h
+ }
+}
+function planHall(p,dir){
+ let score=Infinity,nx=-dir.x,nz=-dir.z,wide=0,deep=0;
+ for(const w of nearbyWalls(p.x,p.z)){
+   if(w[9]||w[7]<p.y-.2||w[6]>p.y+.2||w[7]-w[6]<2.6)continue;
+   for(let j=0;j<2;j++){
+     let a=j?-w[5]:w[4],b=j?w[4]:w[5];
+     const along=(p.x-w[0])*a+(p.z-w[1])*b,side=(p.z-w[1])*a-(p.x-w[0])*b;
+     const dist=Math.abs(along)-w[2+j],space=w[3-j]-Math.abs(side);
+     const sign=along>0?-1:1,alignment=sign*(a*dir.x+b*dir.z);
+     if(Math.abs(dist)>4||space<.5||alignment<.16)continue;
+     const rank=Math.abs(dist)+1-alignment;
+     if(rank<score){score=rank;nx=a*sign;nz=b*sign;wide=space;deep=w[2+j]*2+dist}
+   }
+ }
+ const len=Math.hypot(nx,nz)||1;if(!nx&&!nz)nx=1;nx/=len;nz/=len;
+ const apron=Math.max(1.45,Math.min(4,score+.84));
+ const floor=Hn(p.x-nx*apron,p.z-nz*apron,ge.y);
+ const [front,cross]=hf(p.x,p.z);if(front>12&&front<19&&Math.abs(cross)<15&&nx<-.9){deep=10;wide=Math.min(5,18-Math.abs(cross))}
+ const h={p:p.clone(),nx,nz,floor,w:Math.min(4.75,wide-.18),depth:Math.min(9,deep-.25),apron};
+ h.point=(u,y,d)=>et(p.x+nx*d-nz*u,y,p.z+nz*d+nx*u);
+ h.room=wide>2.76&&deep>5&&p.y-floor>=-.14&&p.y-floor<=2.57&&Math.abs(dir.y)<.82;
+ if(h.room){
+   h.p.y=ht(p.y,floor+.98,floor+1.67);
+   for(const other of halls){
+     const dx=p.x-other.p.x,dz=p.z-other.p.z;
+     if(Math.abs(floor-other.floor)<3.5&&Math.abs(dx*other.nx+dz*other.nz)<other.depth&&Math.abs(dz*other.nx-dx*other.nz)<other.w+1.8){
+       h.room=false;h.p.y=p.y;break
      }
-     if(!valid||ds>5.9||Math.abs(m[k+5])<.08&&Math.abs(m[k])+Math.abs(m[k+10])>50)continue;
-     const base=m.slice(k,k+16);
-     const tint=batch.instanceColor?batch.instanceColor.array.slice(k/16*3,k/16*3+3):[1,1,1];
-     function savePiece(){
-       const out=base.slice();
-       for(let axis=0;axis<3;axis++){
-         const [lo,hi]=bounds[axis];if(hi-lo<.0001)return;
-         for(let j=0;j<3;j++){const col=axis*4+j;out[12+j]+=base[col]*(lo+hi)*.5;out[col]*=hi-lo}
+   }
+ }
+ return h
+}
+function furnish(h){
+ const list=[],D=h.depth,W=h.w;
+ function box(u,y,d,w,height,depth,color){
+   let v=h.point(u,h.floor+y,d);
+   list.push([[ -h.nz*w,0,h.nx*w,0,0,height,0,0,-h.nx*depth,0,-h.nz*depth,0,v.x,v.y,v.z,1],color])
+ }
+ box(0,-.067,(D-.14)/2,W*2,.12,D+.28,0xc4b5a1);
+ for(let d=.55;d<D;d+=.92)box(0,-.005,d,W*2,.006,.022,0x827971);
+ for(let u=-Math.floor(W);u<W;u++)box(u,-.005,D/2,.022,.006,D,0x827971);
+ box(0,3.72,(D+1)/2,2*W,.14,D-1,0xf6efde);
+ box(0,1.84,D,2*W,3.7,.14,0xe1dac6);
+ box(0,2.02,D-.11,3.55,1.53,.09,0x244d4b);
+ box(0,1.24,D-.16,3.72,.09,.16,0xad7847);
+ for(let s of [-1,1]){
+   box(s*W,1.84,(D+1)/2,.15,3.7,D-1,0xe2d6c3);
+   box(s*(W-.09),.52,(D+1)/2,.06,1.04,D-1,0x497475);
+   for(let d=2.63;d<D-1.15;d+=2.36){
+     box(s*(W-.17),1.33,d,.18,2.56,2.23,0x674837);
+     for(let k=0;k<5;k++){
+       box(s*(W-.31),.14+k*.5,d,.48,.06,2.22,0xb38350);
+       for(let i=0;i<11;i++){
+         const height=.24+.15*Math.random();
+         box(s*(W-.35),.17+k*.5+height/2,d-1+i*.194,.27,height,.17,[0x386367,0xc58149,0xe5d6af,0x8e4842,0x526278][(k+i*3)%5])
        }
-       if(!pending.has(batch.material))pending.set(batch.material,[]);
-       pending.get(batch.material).push([out,tint])
      }
-     for(let axis=0;axis<3;axis++){
-       const [lo,hi]=clip[axis];
-       bounds[axis]=[-.5,lo];savePiece();bounds[axis]=[hi,.5];savePiece();bounds[axis]=[lo,hi]
+     box(s*1.42,3.59,d,.42,.09,1.54,0xfff5c6)
+   }
+   box(s*1.25,.43,D-1.4,.16,.84,.88,0x543d32)
+ }
+ box(0,.9,D-1.4,3.14,.13,1.02,0xbd8855);
+ for(let k=0;k<4;k++)box(-.84,1+k*.066,D-1.46,.55,.062,.39,k%2?0x417678:0xcbaa80);
+ const mesh=new Va(ca,new wl(),list.length);
+ list.forEach(([m,c],i)=>{mesh.instanceMatrix.array.set(m,i*16);mesh.setColorAt(i,new Fe(c))});
+ mesh.name='readingRoom';mesh.receiveShadow=true;Wi.add(mesh);halls.push(h)
+}
+// Clip polygons in local coordinates. Keep the UVs of every interpolated edge.
+function splitFace(poly,plane){
+ const inside=[],outside=[];
+ let a=poly[poly.length-1],da=plane(a);
+ for(const b of poly){
+   const db=plane(b);
+   if((da<0)!==(db<0)){
+     const t=da/(da-db),v=a.map((x,i)=>x+(b[i]-x)*t);
+     inside.push(v);outside.push(v)
+   }
+   (db>=0?inside:outside).push(b);a=b;da=db
+ }
+ return [inside,outside]
+}
+function fracture(point,dir=vt.getWorldDirection(et())){
+ if(hallAt(point.x,point.z,point.y,false))return 0;
+ const h=planHall(point,dir),P=h.p,groups=new Map(),a=arcade;
+ const rim=Array.from({length:33},(_,i)=>{
+   const angle=2*Math.PI*(i+Math.random()*.48)/33,r=2.03+Math.random()*.57+(i%2)*.23;
+   return [r*Math.cos(angle),r*Math.sin(angle)]
+ });
+ const local=(v,u=0,w=0)=>[(v.z-P.z)*h.nx-(v.x-P.x)*h.nz,v.y-P.y,(v.x-P.x)*h.nx+(v.z-P.z)*h.nz,u,w];
+ const world=v=>h.point(v[0],P.y+v[1],v[2]);
+ const roomPlanes=[v=>v[2]-.96,v=>h.depth-v[2],v=>v[0]+h.w,v=>h.w-v[0],v=>v[1]+P.y-h.floor+.02,v=>h.floor+3.69-P.y-v[1]];
+ const bore=[v=>v[2]+h.apron,v=>(h.room?1.02:2.6)-v[2],v=>v[0]+2.9,v=>2.9-v[0],v=>v[1]+2.9,v=>2.9-v[1]];
+ if(h.room)bore.push(v=>v[1]+P.y-h.floor+.02);
+ function carve(face,keep){
+   let poly=face;
+   for(const plane of bore){
+     const [inner,outer]=splitFace(poly,plane);if(outer.length>=3)keep(outer);
+     poly=inner;if(poly.length<3)return
+   }
+   for(let i=0;i<rim.length;i++){
+     const [x,y]=rim[i],[u,v]=rim[(i+1)%rim.length];
+     let sector=splitFace(poly,q=>x*q[1]-y*q[0])[0];
+     if(sector.length>=3)sector=splitFace(sector,q=>v*q[0]-u*q[1])[0];
+     if(sector.length>=3)sector=splitFace(sector,q=>(v-y)*(q[0]-x)-(u-x)*(q[1]-y))[0];
+     if(sector.length>=3)keep(sector)
+   }
+ }
+ function cut(face,mat,tint){
+   function keep(poly){
+     if(!groups.has(mat))groups.set(mat,[]);
+     groups.get(mat).push({vertices:poly.map(q=>[world(q),q[3],q[4]]),tint})
+   }
+   if(h.room){
+     for(const plane of roomPlanes){
+       const [inner,outer]=splitFace(face,plane);if(outer.length>=3)carve(outer,keep);
+       face=inner;if(face.length<3)return
      }
+   }else carve(face,keep)
+ }
+ let count=0;
+ const center=h.point(0,P.y,h.room?h.depth/2:0),range=h.room?Math.hypot(h.depth/2+h.apron,h.w,3.8):5.9;
+ function near(m,k){
+   const x=center.x-m[k+12],y=center.y-m[k+13],z=center.z-m[k+14];
+   if(Math.abs(x)>160||Math.abs(z)>160)return false;
+   for(let j=k;j<k+12;j+=4){
+     const l=Math.hypot(m[j],m[j+1],m[j+2]);
+     if(l<.0001||Math.abs(x*m[j]+y*m[j+1]+z*m[j+2])>l*(range+l*.5))return false
+   }
+   return true
+ }
+ const pos=ca.attributes.position,uv=ca.attributes.uv;
+ for(const batch of Wi.children){
+   if(!batch.isInstancedMesh||batch.geometry!==ca||batch.name==='lawn'||batch.name==='readingRoom')continue;
+   const m=batch.instanceMatrix.array;
+   for(let k=0;k<batch.count*16;k+=16){
+     if(!near(m,k))continue;
+     const pts=[];
+     for(let j=0;j<24;j++){
+       const x=pos.getX(j),y=pos.getY(j),z=pos.getZ(j);
+       const c=i=>m[k+12+i]+x*m[k+i]+y*m[k+4+i]+z*m[k+8+i];
+       pts.push(local(et(c(0),c(1),c(2)),uv.getX(j),uv.getY(j)))
+     }
+     const misses=planes=>planes.some(f=>pts.every(v=>f(v)<0));
+     if(misses(bore)&&(!h.room||misses(roomPlanes)))continue;
+     const tint=batch.instanceColor?batch.instanceColor.array.slice(k/16*3,k/16*3+3):[1,1,1];
+     for(let j=0;j<24;j+=4)cut([pts[j],pts[j+2],pts[j+3],pts[j+1]],batch.material,tint);
      const group=sourceGroups.get(batch);
-     if(group){
-       const id=group.ids[k/16];group.matrices.fill(0,id*16,id*16+12)
-     }
+     if(group){const id=group.ids[k/16];group.matrices.fill(0,id*16,id*16+12)}
      m.fill(0,k,k+12);batch.instanceMatrix.needsUpdate=true;count++
    }
  }
- for(const [mat,list] of pending){
-   let pool=a.pieces.find(p=>p.material===mat&&p.count+list.length<=p.instanceMatrix.count);
-   if(!pool){
-     pool=new Va(ca,mat,Math.max(384,list.length));pool.count=0;
-     pool.frustumCulled=false;pool.receiveShadow=true;pool.castShadow=!lite;pool.name='chips';
-     Wi.add(pool);a.pieces.push(pool)
+ for(let i=a.pieces.length-1;i>=0;i--){
+   const mesh=a.pieces[i],info=mesh.userData;
+   if(!mesh.geometry.boundingBox.intersectsSphere({center,radius:range}))continue;
+   for(const face of info.faces){
+     const poly=face.vertices.map(([v,u,w])=>local(v,u,w));
+     if(bore.some(f=>poly.every(v=>f(v)<0))&&(!h.room||roomPlanes.some(f=>poly.every(v=>f(v)<0)))){
+       if(!groups.has(info.mat))groups.set(info.mat,[]);
+       groups.get(info.mat).push(face)
+     }else{cut(poly,info.mat,face.tint);count++}
    }
-   for(const [matrix,c] of list){
-     pool.instanceMatrix.array.set(matrix,pool.count*16);
-     pool.setColorAt(pool.count++,new Fe().setRGB(c[0],c[1],c[2]))
-   }
-   pool.instanceMatrix.needsUpdate=true;pool.instanceColor.needsUpdate=true
+   mesh.geometry.dispose();Wi.remove(mesh);a.pieces.splice(i,1)
  }
- a.broken+=count;
- if(count&&$t.anchor&&point.distanceTo($t.anchor)<4.4)detachWeb();
- return count
+ if(!count)return 0;
+ if(h.room)furnish(h);
+ const edgeMat=arcade.edgeMat??=new wl({side:2});
+ const edge=[];
+ for(let i=0;i<rim.length;i++){
+   const b=rim[i],c=rim[(i+1)%rim.length];
+   const pt=(q,d,f)=>h.point(q[0]*f,Math.max(h.room?h.floor:-Infinity,P.y+q[1]*f),d);
+   const tint=[.37,.29,.22].map(v=>v*(.6+Math.random()*.55));
+   for(const [d,e,f,g] of [[-.05,.18,1.02,.94],[.18,h.room?1:1.28,.94,1.03]]){
+     edge.push({vertices:[pt(b,d,f),pt(c,d,f),pt(c,e,g),pt(b,e,g)].map(v=>[v,0,0]),tint})
+   }
+ }
+ groups.set(edgeMat,(groups.get(edgeMat)||[]).concat(edge));
+ for(const [mat,faces] of groups){
+   if(!faces.length)continue;
+   const xyz=[],colors=[],uvs=[],idx=[];
+   for(const {vertices,tint} of faces){
+     const k=xyz.length/3;
+     for(const [v,u,w] of vertices){xyz.push(v.x,v.y,v.z);uvs.push(u,w);colors.push(...tint)}
+     for(let j=2;j<vertices.length;j++)idx.push(k,k+j-1,k+j)
+   }
+   if(!scarMaterials.has(mat)){
+     const m=mat.clone();m.vertexColors=true;m.onBeforeCompile=mat.onBeforeCompile;m.customProgramCacheKey=mat.customProgramCacheKey;
+     scarMaterials.set(mat,m)
+   }
+   const mesh=new nn(tr(xyz,idx,uvs,colors),scarMaterials.get(mat));
+   mesh.geometry.computeBoundingBox();mesh.userData={mat,faces};mesh.castShadow=!lite;mesh.receiveShadow=true;Wi.add(mesh);a.pieces.push(mesh)
+ }
+ a.broken+=count;if($t.anchor&&point.distanceTo($t.anchor)<4.4)detachWeb();return count
+}
+function scarTrace(o,d,best){
+ const ray=new cl(o,d),hit=et();
+ for(const mesh of arcade.pieces){
+   if(!ray.intersectsBox(mesh.geometry.boundingBox))continue;
+   for(const {vertices:v} of mesh.userData.faces)for(let j=2;j<v.length;j++)
+     if(ray.intersectTriangle(v[0][0],v[j-1][0],v[j][0],false,hit))best=Math.min(best,o.distanceTo(hit))
+ }
+ return best
+}
+function shard(){
+ return tr([-.52,-.34,-.32,.4,-.35,-.22,.18,-.25,.54,-.05,.54,.18,-.42,.2,-.2],[0,1,2,0,4,1,1,4,3,1,3,2,2,3,4,0,2,4],Array(10).fill(0))
 }
 function puff(p,hot=false){
  const a=arcade;let m=a.cloud.find(o=>!o.visible);
@@ -4472,7 +4635,7 @@ function puff(p,hot=false){
  m.material.color.setHex(hot?0xffb944:0xc6c6c4)
 }
 function burstArcade(point,dir){
- const a=arcade,broken=fracture(point);
+ const a=arcade,broken=fracture(point,dir);
  a.burst.position.copy(point);a.burst.visible=true;a.flash=0;
  window.arcadeSound?.(true);
  for(let j=0;j<12;j++)puff(point,j<6);
@@ -4480,7 +4643,7 @@ function burstArcade(point,dir){
    let b=a.debris.find(v=>!v.visible);
    if(!b){
      if(a.debris.length>=(lite?44:84))break;
-     b=arcadeMesh(Wi,ca,0xa79a8e);a.debris.push(b)
+     b=arcadeMesh(Wi,arcade.shard??=shard(),0xa79a8e);a.debris.push(b)
    }
    b.visible=true;b.material.color.setHex([0xb69b86,0x64777c,0xd6c4a7,0x967161,0xacbcbf][j%5]);
    const size=.09+Math.random()*.34;
@@ -4519,7 +4682,7 @@ function tickArcade(delta){
    for(let j=0;j<steps;j++){
      const v=p.v;v.y-=9.81*dt;
      const x=b.position.x+v.x*dt,z=b.position.z+v.z*dt;
-     const hit=nearbyWalls(x,z).find(w=>b.position.y>w[6]&&b.position.y<w[7]&&touchesObstacle(x,z,w,p.radius)&&!touchesObstacle(b.position.x,b.position.z,w,p.radius));
+     const hit=!hallAt(x,z,b.position.y,false)&&nearbyWalls(x,z).find(w=>b.position.y>w[6]&&b.position.y<w[7]&&touchesObstacle(x,z,w,p.radius)&&!touchesObstacle(b.position.x,b.position.z,w,p.radius));
      if(hit){
        const dx=b.position.x-hit[0],dz=b.position.z-hit[1];
        let nx=hit[4],nz=hit[5];
@@ -4562,7 +4725,7 @@ function webTrace(camera,ray,limit){
      if(hit<nearest){nearest=hit;found=true}
    }
  }
- return found?nearest:Infinity;
+ return scarTrace(camera,ray,found?nearest:Infinity);
 }
 function findHook(){
  const camera=vt.position.clone().multiplyScalar(1/Vn);
@@ -4706,7 +4869,7 @@ function jd(i,e,t,n,r){
      if(distance<.000001)return false;
      const x=ht(ge.x+mx,184,1960),z=ht(ge.z+mz,405,1768),base=Hn(x,z,ge.y)+1.65;
      if(base-ge.y<-.95||base-ge.y>.32&&(!s.air||base>oldY+.012)||!Mi(x,base,z,true))return false;
-     if(s.air&&nearbyWalls(x,z).some(w=>w[6]>base+.3&&w[6]<oldY+.13&&touchesObstacle(x,z,w,.53)))return false;
+     if(s.air&&!hallAt(x,z,base,true)&&nearbyWalls(x,z).some(w=>w[6]>base+.3&&w[6]<oldY+.13&&touchesObstacle(x,z,w,.53)))return false;
      const moved=lt(x-ge.x,z-ge.z);
      if(moved<.000001)return false;
      if(!s.air&&ge.y-base>.32)s.air=true;
@@ -4740,7 +4903,7 @@ function jd(i,e,t,n,r){
    if(s.air){
      let y=oldY+s.vy*dt-4.905*dt*dt;
      s.vy-=9.81*dt;
-     if(y>oldY)for(const wall of nearbyWalls(ge.x,ge.z)){
+     const ceiling=hallAt(ge.x,ge.z,ge.y,true);if(ceiling&&y>ceiling.floor+3.3){y=ceiling.floor+3.3;s.vy=0}if(y>oldY&&!ceiling)for(const wall of nearbyWalls(ge.x,ge.z)){
        if(wall[6]>ge.y+.3&&wall[6]<y+.13&&touchesObstacle(ge.x,ge.z,wall,.53)){
          y=wall[6]-.13;s.vy=0
        }
@@ -5126,7 +5289,7 @@ function triangleFloor(x,z){
  }
  return -Infinity
 }
-function Hn(i,e,t=1/0){
+function Hn(i,e,t=1/0){const room=hallAt(i,e,null,true);if(room&&(!Number.isFinite(t)||Math.abs(t-room.floor)<5))return room.floor;
  const base=originalFloor(i,e,t);
  if(!floorIndices)return base;
  const floor=triangleFloor(i,e);
@@ -5161,7 +5324,7 @@ function nearbyWalls(x,z){
  }
  return wallGrid.get(Math.floor(x/32)*65536+Math.floor(z/32))||[]
 }
-function Mi(i,e,t,n){if(libraryBarrier(i,e,t,n))return false;return n&&(li(i,t)>0||wx(i,e,t))?!1:!nearbyWalls(i,t).some(r=>e<r[7]+(n&&r[9]?1.6:.55)&&e>r[6]-.3&&touchesObstacle(i,t,r,n?.59:.18))}var z4=[[0,0],[5.85,1],[13.3,4],[16,16],[19.6,6],[23.5,17],[25.7,7],[28.6,8],[30.3,9],[31.4,10],[35.4,11],[40,12],[43.6,13],[46,14],[49.6,5],[52.7,4],[56.9,yr.length-1],[59.5,0]];function V4(){
+function Mi(i,e,t,n){if(hallAt(i,t,e,n))return true;if(libraryBarrier(i,e,t,n))return false;return n&&(li(i,t)>0||wx(i,e,t))?!1:!nearbyWalls(i,t).some(r=>e<r[7]+(n&&r[9]?1.6:.55)&&e>r[6]-.3&&touchesObstacle(i,t,r,n?.59:.18))}var z4=[[0,0],[5.85,1],[13.3,4],[16,16],[19.6,6],[23.5,17],[25.7,7],[28.6,8],[30.3,9],[31.4,10],[35.4,11],[40,12],[43.6,13],[46,14],[49.6,5],[52.7,4],[56.9,yr.length-1],[59.5,0]];function V4(){
  const viewButton=ae("cameraView"),viewLabel=ae("cameraLabel");
  function syncStance(){
    const button=ae("hpCrouch");
