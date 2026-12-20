@@ -87,7 +87,7 @@ header nav,footer,#dock,#transport,#pad,#zpad{transition:opacity .36s cubic-bezi
 <div id="hud">
 <button type="button" id="webSwing" title="按住 E 或长按按钮摆荡，松开脱离" aria-label="按住蛛丝摆荡" aria-keyshortcuts="E" hidden>
 <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1v30M1 16h30M5 5l22 22M5 27 27 5M16 4Q18 9 25 7Q23 13 28 16Q23 18 25 25Q19 23 16 28Q13 23 7 25Q9 18 4 16Q9 13 7 7Q13 9 16 4ZM16 10l4 2 2 4-2 4-4 2-4-2-2-4 2-4Z"/></svg><span>蛛丝</span><kbd>E</kbd></button>
-<div id="webHint" role="status" hidden>面向附近的高楼再按住蛛丝</div>
+<span id="webSight" aria-hidden="true"></span><div id="webHint" role="status" hidden>请把准星对准附近楼体的高处</div>
 <button type="button" id="cameraView" hidden aria-keyshortcuts="V" title="切换人称视角 (V)">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4"/><circle cx="12" cy="12" r="4"/></svg>
 <span id="cameraLabel">切至第一人称</span><kbd>V</kbd></button><div class="tint"></div>
@@ -4295,7 +4295,12 @@ function Ax(){
    vt.updateMatrixWorld();return
  }
  const e=Oe+$t.orbit,r=et(-ee(e)*oe(Vi),-ee(Vi),oe(e)*oe(Vi));
- const t=et(ge.x,ge.y+($t.lift||0)-.19*($t.crouch||0)+($t.stairLag||0)-.54+.43*de((.857-$t.zoom)/.371),ge.z);
+ const t=et(ge.x,ge.y+($t.lift||0)-.19*($t.crouch||0)+($t.stairLag||0)-.10,ge.z);
+ // Leave the sight line clear of the character. Retract the shoulder offset near a wall.
+ for(let shift=.86;shift>0;shift-=.12){
+   const x=ge.x+oe(e)*shift,z=ge.z+ee(e)*shift;
+   if(Mi(x,t.y,z,false)&&Hn(x,z,ge.y)+.22<t.y){t.x=x;t.z=z;break}
+ }
  const n=(4.35+($t.webMix||0)*1.87)*$t.zoom*(1+.055*$t.run)*ht(vt.aspect/.9,.76,1);
  const probe=t.clone();
  let limit=0;
@@ -4312,35 +4317,59 @@ function Ax(){
  vt.position.copy(t).addScaledVector(r,distance).multiplyScalar(Vn);
  vt.lookAt(t.multiplyScalar(Vn));vt.updateMatrixWorld()
 }
-function mf(i,e=!1){if($t.anchor)detachWeb();i="walk";let t=false,n=ge.x,r=ge.z,s=ge.y,o=$t,a=ai();e||!a&&(Je===7||Je===42||Je===54||Je===1&&t&&!o.hasRidden)?([n,r]=ne(Xr,qr,zn,0).P(-18.65,8.67),s=80,Oe=zn+G/2,Je=42):!a&&vn()&&Bt==="locker"?([n,r]=vf().P(1.385,3.913),s=33.75,Oe=$d-G/2):!a&&vn()&&Bt==="clinicRoad"?(n=976.22,r=931,s=47.68,Oe=-G/2):!a&&vn()&&Bt==="clinic"?(n=955.7,r=925.81,s=48.12,Oe=-3.032):!a&&vn()&&Bt==="zhiLawn"?(n=932.88,r=1035.78,s=46.52,Oe=-1.614):!a&&vn()&&Bt==="haitangLawn"?(n=913.6,r=778.27,s=49.31,Oe=1.568):!a&&vn()&&Bt==="gymLawn"?(n=1380.2,r=658.25,s=30.27,Oe=1.12):!a&&vn()&&Bt==="psych"?(n=1363.43,r=608.82,s=30.4,Oe=.708):!a&&vn()&&Bt==="fieldView"?(n=1289,r=686,s=30.4,Oe=.32175):!a&&vn()&&Bt==="laneWest"?(n=1170.35,r=872.98,s=32.74,Oe=1.423):!a&&vn()&&Bt==="gate"?(n=1236.851,r=737.654,s=30.35,Oe=G/2+.015):!a&&vn()&&Bt==="approach"?(n=1234.864,r=772.771,s=30.94,Oe=-.012):!a&&vn()&&Bt==="court"?(n=1318.43,r=812.685,s=30.51,Oe=-1.787):!a&&Je===43?(n=fn(1060)+6.32,r=1060,s=27.3,Oe=Math.atan(.345)):!a&&Je===44?(n=986.04,r=1062,s=38,Oe=.09):!a&&Je===45?(n=1033.55,r=997.14,s=Yr+1.65,Oe=-.26304):!a&&Je===46&&s>46?(n=1026.98,r=972.75,s=Yr+1.65,Oe=G-.26304):!a&&vn()&&(Bt==="lane"||Bt==="laneOver")?(n=1269.2,r=858.17,s=31.4,Oe=-1.7208):!a&&Je===19?([n,r]=_f().P(-7.71,18.239),s=30.98,Oe=-1.686796327):!a&&Je===5?(n=1270.17,r=679.54,s=30.59,Oe=-1.555796327):!a&&Je===47?(n=1334,r=834,s=33,Oe=.13):!a&&Je===49?(n=800,r=976,s=66,Oe=-.62):!a&&Je===52?([n,r]=Gi().P(110,-55),Oe=zn-G/2,s=29):!a&&Je===53?([n,r]=Gi().P(254,-12),Oe=Tt-G/2,s=29):!a&&Je===50?(n=1179.4,r=992,s=35,Oe=1.531):!a&&Je===51&&(n=1361,r=1054,s=33,Oe=-1.72),t&&(o.hasRidden=!0);let l=!1;for(let c=0;c<106&&!l;c+=1.1)for(let h=0;h<24;h++){let f=n+c*oe(h*Ht/24),u=r+c*ee(h*Ht/24),m=Hn(f,u,s)+1.65;if(Mi(f,m,u,!0)){ge.set(f,m,u),l=!0;break}}l||ge.set(1571,Hn(1571,710)+1.65,710),Object.assign(o,{heading:a?o.heading:Oe,speed:0,steer:0,step:0,run:0,orbit:0,zoom:1,camDist:null,camClock:null,webAir:false,webMix:0,anchor:null,stairLag:0,lift:0,vy:0,air:false,jump:false,duck:false,crouch:0,side:0,forward:1,land:0}),Oe=o.heading,Vi=-.205,mo=0,br=54,Dt=i,Ki()}function footContact(landing){
+function mf(i,e=!1){if($t.anchor)detachWeb();i="walk";let t=false,n=ge.x,r=ge.z,s=ge.y,o=$t,a=ai();e||!a&&(Je===7||Je===42||Je===54||Je===1&&t&&!o.hasRidden)?([n,r]=ne(Xr,qr,zn,0).P(-18.65,8.67),s=80,Oe=zn+G/2,Je=42):!a&&vn()&&Bt==="locker"?([n,r]=vf().P(1.385,3.913),s=33.75,Oe=$d-G/2):!a&&vn()&&Bt==="clinicRoad"?(n=976.22,r=931,s=47.68,Oe=-G/2):!a&&vn()&&Bt==="clinic"?(n=955.7,r=925.81,s=48.12,Oe=-3.032):!a&&vn()&&Bt==="zhiLawn"?(n=932.88,r=1035.78,s=46.52,Oe=-1.614):!a&&vn()&&Bt==="haitangLawn"?(n=913.6,r=778.27,s=49.31,Oe=1.568):!a&&vn()&&Bt==="gymLawn"?(n=1380.2,r=658.25,s=30.27,Oe=1.12):!a&&vn()&&Bt==="psych"?(n=1363.43,r=608.82,s=30.4,Oe=.708):!a&&vn()&&Bt==="fieldView"?(n=1289,r=686,s=30.4,Oe=.32175):!a&&vn()&&Bt==="laneWest"?(n=1170.35,r=872.98,s=32.74,Oe=1.423):!a&&vn()&&Bt==="gate"?(n=1236.851,r=737.654,s=30.35,Oe=G/2+.015):!a&&vn()&&Bt==="approach"?(n=1234.864,r=772.771,s=30.94,Oe=-.012):!a&&vn()&&Bt==="court"?(n=1318.43,r=812.685,s=30.51,Oe=-1.787):!a&&Je===43?(n=fn(1060)+6.32,r=1060,s=27.3,Oe=Math.atan(.345)):!a&&Je===44?(n=986.04,r=1062,s=38,Oe=.09):!a&&Je===45?(n=1033.55,r=997.14,s=Yr+1.65,Oe=-.26304):!a&&Je===46&&s>46?(n=1026.98,r=972.75,s=Yr+1.65,Oe=G-.26304):!a&&vn()&&(Bt==="lane"||Bt==="laneOver")?(n=1269.2,r=858.17,s=31.4,Oe=-1.7208):!a&&Je===19?([n,r]=_f().P(-7.71,18.239),s=30.98,Oe=-1.686796327):!a&&Je===5?(n=1270.17,r=679.54,s=30.59,Oe=-1.555796327):!a&&Je===47?(n=1334,r=834,s=33,Oe=.13):!a&&Je===49?(n=800,r=976,s=66,Oe=-.62):!a&&Je===52?([n,r]=Gi().P(110,-55),Oe=zn-G/2,s=29):!a&&Je===53?([n,r]=Gi().P(254,-12),Oe=Tt-G/2,s=29):!a&&Je===50?(n=1179.4,r=992,s=35,Oe=1.531):!a&&Je===51&&(n=1361,r=1054,s=33,Oe=-1.72),t&&(o.hasRidden=!0);let l=!1;for(let c=0;c<106&&!l;c+=1.1)for(let h=0;h<24;h++){let f=n+c*oe(h*Ht/24),u=r+c*ee(h*Ht/24),m=Hn(f,u,s)+1.65;if(Mi(f,m,u,!0)){ge.set(f,m,u),l=!0;break}}l||ge.set(1571,Hn(1571,710)+1.65,710),Object.assign(o,{heading:a?o.heading:Oe,speed:0,steer:0,step:0,run:0,orbit:0,zoom:1,camDist:null,camClock:null,webAir:false,webMix:0,anchor:null,stairLag:0,lift:0,vy:0,air:false,jump:false,duck:false,crouch:0,side:0,forward:1,land:0}),Oe=o.heading,Vi=!a&&Math.hypot(ge.x-1583,ge.z-708)<3?.21:-.205,mo=0,br=54,Dt=i,Ki()}function footContact(landing){
  if(!window.campusFootstep)return;
  const x=ge.x,z=ge.z,[u,v]=hf(x,z),[along,cross]=ba(x,z);
  const surface=Math.abs(along)<73&&Math.abs(cross)<yi(along)?"bridge":
    (u>14&&u<147&&Math.abs(v)<50)||Jr(x,z)||Sr(x,z,.12)||ge.y-1.65>Lt(x,z)+.28?"stone":"grass";
  window.campusFootstep(surface,landing,$t.run,$t.crouch);
 }
-// The rope attaches to the near facade of a real campus building.
-function findHook(){
- const eyeY=ge.y+$t.lift,fx=ee(Oe),fz=-oe(Oe);
- let best=null,score=Infinity;
- for(const w of Wr){
-   if(w[7]-w[6]<7||w[7]<eyeY+3||Math.max(w[2],w[3])<4)continue;
-   const x=ge.x-w[0],z=ge.z-w[1],u=x*w[4]+z*w[5],v=z*w[4]-x*w[5];
-   const a=ht(u,-w[2],w[2]),b=ht(v,-w[3],w[3]);
-   const dx=a*w[4]-b*w[5]-x,dz=a*w[5]+b*w[4]-z,d=Math.hypot(dx,dz);
-   if(d<6||d>110)continue;
-   const dot=(dx*fx+dz*fz)/d;
-   if(dot<.12)continue;
-   const y=w[7]-.75,cost=(1-dot)*61+Math.abs(d-34)*.46-.28*Math.min(28,y-eyeY);
-   if(cost>=score)continue;
-   let clear=true;
-   for(let h=2;h<d-1;h+=2){
-     const ratio=h/d,X=ge.x+dx*ratio,Z=ge.z+dz*ratio,Y=eyeY+(y-eyeY)*ratio;
-     if(triangleFloor(X,Z)>Y||nearbyWalls(X,Z).some(k=>!k[9]&&k!==w&&k[7]>Y&&k[6]<Y&&touchesObstacle(X,Z,k,0))){clear=false;break}
-   }
-   if(clear){best=et(ge.x+dx,y,ge.z+dz);score=cost}
+// Intersect a camera ray with an instance of the campus unit box.
+// The three matrix columns are orthogonal scaled axes, including tilted facades.
+function webBox(m,k,o,d,far){
+ const x=o.x-m[k+12],y=o.y-m[k+13],z=o.z-m[k+14];
+ let near=0,end=far;
+ for(let j=k;j<k+12;j+=4){
+   const a=m[j],b=m[j+1],c=m[j+2],half=(a*a+b*b+c*c)*.5;
+   const u=x*a+y*b+z*c,v=d.x*a+d.y*b+d.z*c;
+   if(Math.abs(v)<1e-10){if(Math.abs(u)>half)return Infinity;continue}
+   let first=(-half-u)/v,last=(half-u)/v;
+   if(first>last){const tmp=last;last=first;first=tmp}
+   near=Math.max(near,first);end=Math.min(end,last);
+   if(near>end)return Infinity
  }
- return best
+ return near>0?near:Infinity
+}
+function webTrace(camera,ray,limit){
+ let nearest=limit,found=false;
+ for(const batch of Wi.children){
+   if(!batch.visible||!batch.isInstancedMesh||batch.geometry!==ca)continue;
+   const m=batch.instanceMatrix.array;
+   for(let k=0,n=batch.count*16;k<n;k+=16){
+     if(Math.abs(m[k+12]-camera.x)>nearest+110||Math.abs(m[k+14]-camera.z)>nearest+110)continue;
+     const hit=webBox(m,k,camera,ray,nearest);
+     if(hit<nearest){nearest=hit;found=true}
+   }
+ }
+ return found?nearest:Infinity;
+}
+function findHook(){
+ const camera=vt.position.clone().multiplyScalar(1/Vn);
+ const ray=vt.getWorldDirection(et());
+ const player=et(ge.x,ge.y+$t.lift-.3,ge.z);
+ const nearest=webTrace(camera,ray,110+camera.distanceTo(player));
+ if(!Number.isFinite(nearest))return null;
+ const point=camera.clone().addScaledVector(ray,nearest),range=point.distanceTo(player);
+ if(range>110||Math.hypot(point.x-ge.x,point.z-ge.z)<3||point.y<ge.y+$t.lift+.35)return null;
+ // No hook through the terrain or an intervening wall, even from over the shoulder.
+ const wrist=naiwaPlayer?naiwaPlayer.grip():player;
+ const toward=point.clone().sub(wrist),length=toward.length();
+ if(webTrace(wrist,toward.normalize(),length-.12)<Infinity)return null;
+ for(let i=.4;i<length-.12;i+=.4){
+   const x=wrist.x+toward.x*i,y=wrist.y+toward.y*i,z=wrist.z+toward.z*i;
+   if(triangleFloor(x,z)>y)return null;
+ }
+ return point
 }
 function detachWeb(){
  $t.anchor=null;
@@ -4361,7 +4390,7 @@ function fireWeb(){
  if(button){button.classList.add("linked");document.getElementById("webHint").hidden=true}
  const dx=hook.x-ge.x,dz=hook.z-ge.z,len=Math.hypot(dx,dz);
  if(!s.webAir){
-   s.vx=ee(Oe)*5+dx/len*3;s.vz=-oe(Oe)*5+dz/len*3;
+   s.vx=dx/len*8;s.vz=dz/len*8;
  }else{
    s.vx=s.vx*.75+dx/len*3;s.vz=s.vz*.75+dz/len*3
  }
@@ -4949,7 +4978,7 @@ function Mi(i,e,t,n){if(libraryBarrier(i,e,t,n))return false;return n&&(li(i,t)>
    if(!ai()||!ae("modal").hidden)return;
    $t.firstPerson=!$t.firstPerson;
    $t.camDist=$t.camClock=null;
-   if(!$t.firstPerson)Vi=ht(Vi,-1.12,.18);
+   if(!$t.firstPerson)Vi=ht(Vi,-1.12,1.28);
    Ki();syncCamera()
  }
  viewButton.onclick=toggleCamera;
@@ -4965,7 +4994,7 @@ function Mi(i,e,t,n){if(libraryBarrier(i,e,t,n))return false;return n&&(li(i,t)>
 function lookDelta(dx,dy){
  if(!Number.isFinite(dx)||!Number.isFinite(dy)||(!dx&&!dy))return;
  Oe+=dx*.00356*br/60;
- Vi=ht(Vi-dy*.00325*br/60,ai()?($t.firstPerson?-1.84:-1.12):-1.49,ai()?($t.firstPerson?1.45:.18):1.49);
+ Vi=ht(Vi-dy*.00325*br/60,ai()?($t.firstPerson?-1.84:-1.12):-1.49,ai()?($t.firstPerson?1.45:1.28):1.49);
  Ki()
 }
 let mouseFollow=null;
@@ -5582,4 +5611,8 @@ body.touch #cameraView kbd,body.movie #cameraView{display:none}
 #webHint{left:50%;top:24%;transform:translateX(-50%);white-space:nowrap;padding:8px 14px;pointer-events:none}
 body.touch #webSwing{right:calc(var(--right) + var(--action) + 12px);bottom:calc(var(--bottom) + var(--lift) + var(--action) - 18px);width:var(--action);height:var(--action);border-radius:50%;padding:0;flex-direction:column;justify-content:center;gap:0;font-size:10px}
 body.touch #webSwing kbd,body.movie #webSwing,body.movie #webHint{display:none}
+#webSight{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;border:1.5px solid #ffffffe6;box-shadow:0 0 2px 1px #00152699,inset 0 0 2px #001526aa;pointer-events:none;display:grid;place-items:center}
+#webSight:after{content:"";width:3px;height:3px;border-radius:50%;background:white;box-shadow:0 0 2px #001526}
+#webSwing[hidden]+#webSight,body.movie #webSight{display:none}
+#webSwing.linked+#webSight{border-color:#6bfff1}
 </style></body></html>
