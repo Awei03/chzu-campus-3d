@@ -4156,11 +4156,12 @@ function makeNaiwa(data,textures){
     const points=new ni(pos.slice(),3),normals=new ni(norm.slice(),3);
     // Keep the full mesh in one buffer. Put head and neck triangles last.
     const skin=Vd(part.skin),weights=Vd(part.weights);
-    const head=new Uint8Array(pos.length/3);
+    const head=new Uint8Array(pos.length/3),arms=head.slice();
     for(let v=0;v<head.length;v++){
       let w=0;
       for(let j=v*4;j<v*4+4;j++){
         const name=joints[skin[j]].bone.name;
+        if(/UpperArm|LowerArm|Hand|Digit|Palm/.test(name)&&weights[j]>=64)arms[v]=1;
         if(name==="head"||name==="neck")w+=weights[j];
       }
       head[v]=w>=128;
@@ -4174,7 +4175,9 @@ function makeNaiwa(data,textures){
       ordered[dest]=a;ordered[dest+1]=b;ordered[dest+2]=c;
       if(!hidden)torsoCount+=3;
     }
-    geom.setIndex(new ni(ordered,1));
+    const heldIndices=[];
+    for(let j=0;j<torsoCount;j+=3)if(!arms[ordered[j]]&&!arms[ordered[j+1]]&&!arms[ordered[j+2]])heldIndices.push(ordered[j],ordered[j+1],ordered[j+2]);
+    geom.setIndex(new ni(ordered,1));const fullIndex=geom.index,heldIndex=new ni(new Uint16Array(heldIndices),1);
     geom.setAttribute('position',points);geom.setAttribute('normal',normals);
     geom.setAttribute('uv',new ni(new Uint16Array(Vd(part.uv).buffer),2,true));
     if(part.color)geom.setAttribute('color',new ni(Vd(part.color),3,true));
@@ -4183,7 +4186,7 @@ function makeNaiwa(data,textures){
     if(!part.mat){material.normalMap=textures[1];material.normalScale.set(.22,-.22)}
     const mesh=new nn(geom,material);
     mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;root.add(mesh);
-    return {pos,norm,points,normals,skin,weights,geom,torsoCount};
+    return {pos,norm,points,normals,skin,weights,geom,torsoCount,fullIndex,heldIndex};
   });
   // CPU skinning keeps the existing mobile renderer and shadow shaders intact.
   function deform(){
@@ -4212,11 +4215,11 @@ function makeNaiwa(data,textures){
     }
     return bottom;
   }
-  let last=-1,eyeMode=false;
+  let last=-1,eyeMode=false,held=false;
   function pose(state){
     const eye=!!state.firstPerson;
-    if(eye!==eyeMode){
-      for(const p of parts)p.geom.setDrawRange(0,eye?p.torsoCount:p.geom.index.count);
+    if(eye!==eyeMode||held!==!!state.armed){held=!!state.armed;
+      for(const p of parts){p.geom.setIndex(eye&&held?p.heldIndex:p.fullIndex);p.geom.setDrawRange(0,eye&&!held?p.torsoCount:p.geom.index.count)}
       eyeMode=eye;
     }else if(state.clock>=last&&state.clock-last<(af?.032:.016))return;
     last=state.clock;
@@ -4240,13 +4243,14 @@ function makeNaiwa(data,textures){
       bones[leg+2].rotation.x=-bones[leg].rotation.x-bend+.12*raise;
       // Bring the hands forward during the stride, relax them when looking down.
       const reach=eye?move*ht((1.26+Vi)/.78):0;
+      bones[arm+1].rotation.set(0,0,0);bones[arm].rotation.y=0;
       bones[arm].rotation.z=(side?-1:1)*(.37*flight+.16*duck)+.23*lateral*swingLeg;
       bones[arm-1].rotation.y=(side?.82:-.72)*reach;
       bones[arm].rotation.x=(.36+.18*run)*stride+.035*Math.sin(t*2.6)-.57*reach-.32*flight-.18*duck;
       bones[arm+1].rotation.x=-.08*move-.34*run-.14*reach;
       if(state.armed){
-        bones[arm].rotation.set(side?-.38:-.16,side?.18:-.56,side?-.08:-.18);
-        bones[arm+1].rotation.x=side?-.48:-.32;
+        bones[arm-1].rotation.y=side?0:-1.15;bones[arm].rotation.set(0,0,0);
+        bones[arm+1].rotation.x=0;
       }else if(state.anchor){
         if(side){
           bones[arm].rotation.set(eye?-.89:-1.58,.27,-.08);
@@ -4255,14 +4259,40 @@ function makeNaiwa(data,textures){
         bones[leg].rotation.x+=side?-.44:.38;
       }else if(state.webAir)bones[arm].rotation.z=(side?-1:1)*1.04;
     }
-    root.position.y=-deform()*.86;
+    if(!state.armed||eye)root.position.y=-deform()*.86;
   }
   function grip(){
     // Animated wrist in campus coordinates before the scene scale.
     root.updateWorldMatrix(true,false);
     return et().setFromMatrixPosition(bones[15].matrixWorld).applyMatrix4(root.matrixWorld).multiplyScalar(1/Vn)
   }
-  return {root,pose,grip};
+  // Aim each elbow outwards while keeping the palm contact fixed to the handle.
+  function hold(gun){
+    root.updateWorldMatrix(true,false);
+    const inv=root.matrixWorld.clone().invert();
+    for(const side of [-1,1]){
+      const j=side<0?6:13,upper=bones[j],lower=bones[j+1],hand=bones[j+2],palm=bones[side<0?19:21];
+      const goal=et(.014*side,-.16,side<0?-.38:.07).multiplyScalar(gun.scale.x)
+        .applyQuaternion(gun.quaternion).add(gun.position).multiplyScalar(Vn).applyMatrix4(inv);
+      upper.quaternion.identity();lower.quaternion.identity();hand.quaternion.identity();
+      upper.updateWorldMatrix(true,true);
+      const start=et().setFromMatrixPosition(upper.matrixWorld);
+      const reach=goal.clone().sub(start),distance=Math.max(.001,reach.length());reach.normalize();
+      const fore=et().setFromMatrixPosition(palm.matrixWorld).sub(et().setFromMatrixPosition(lower.matrixWorld));
+      const L=lower.position.length(),R=fore.length(),along=ht((distance*distance+L*L-R*R)/(2*distance),-L,L);
+      const pole=et(-side,-1,-.25);pole.addScaledVector(reach,-pole.dot(reach)).normalize();
+      const elbow=start.clone().addScaledVector(reach,along).addScaledVector(pole,Math.sqrt(Math.max(0,L*L-along*along)));
+      const rotate=(joint,initial,desired)=>{
+        const q=joint.parent.getWorldQuaternion(new xt()).invert();
+        joint.quaternion.setFromUnitVectors(initial.normalize().applyQuaternion(q),desired.normalize().applyQuaternion(q));
+        joint.updateWorldMatrix(false,true)
+      };
+      rotate(upper,et().setFromMatrixPosition(lower.matrixWorld).sub(start),elbow.clone().sub(start));
+      rotate(lower,et().setFromMatrixPosition(palm.matrixWorld).sub(elbow),goal.sub(elbow))
+    }
+    root.position.y=-deform()*.86
+  }
+  return {root,pose,grip,hold};
 }
 
 var _i=null,ai=(window.__campusMode=()=>Dt,()=>Dt==="walk"),$t={firstPerson:false,heading:0,speed:0,step:0,steer:0,clock:0,lead:0,run:0,orbit:0,zoom:1};function Sx(i,e,t=1/0){let n=J3(i,e,t),[r,s]=ba(i,e),o=Jt(r),a=$(ki(i-fn(e)));return $(r)<=73&&$(s)<=yi(r)&&t>o-2.2&&!(s<0&&$(r+23)<2.16&&n!==null)?o+($(s)>kr(r)?.17:0)+.013:$(r)>73&&$(r)<88.3&&$(s)<_e(kr(73*Math.sign(r)),4.05,($(r)-73)/15.3)&&t>o-2.2?Ae(n!==null&&n!==void 0?n:-1/0,_e(Jt(73*Math.sign(r)),Lt(i,e)+.247,de(($(r)-73)/7.65))+.013):n!==null?n:a<19.31&&e>323&&e<1920?Fi(e)+(a<1.57||$(a-12.96)<.41?.221:.014):null}function wx(i,e,t){let[n,r]=ba(i,t),s=Jt(n);if($(n)<=73&&$(r)<yi(n)+.21){if(r<0&&$(n+23)<1.78)return!1;if(e>=s-.17)return $(r)>yi(n)-.69;if(e>s-2.3)return!0}if(t>622&&t<1768&&$(i-zi(t))<Ts(t)+4.85&&!(t>1295&&t<1362&&Sr(i,t,1.65)))return!0;let o=$(ki(i-fn(t)));return t>329&&t<1908&&o>18.83&&o<19.69&&!ff(i,t)}function Tx(){let i=wt(Wi),e=wt(i),r=wt(i),l=Ei(128),c=l.createRadialGradient(64,64,3,64,64,64);c.addColorStop(0,"#100e0dd9"),c.addColorStop(.52,"#110e0c62"),c.addColorStop(1,"#100e0c00"),l.fillStyle=c,l.fillRect(0,0,128,128);let h=new hs({map:ya(l),transparent:!0,depthWrite:!1,polygonOffset:!0,polygonOffsetFactor:-4});for(let f=-1;f<2;f++){let u=new nn(new Ii(1,1),h);u.rotation.x=-G/2,r.add(u)}return{root:i,slope:e,body:null,shadow:r}}function Pd(i,e,t,n){let r=t.clone().sub(e);i.position.copy(e),i.scale.y=r.length()/n,i.quaternion.setFromUnitVectors(As,r.normalize())}function Ld(i,e,t,n,r,s,o){let a=n.clone().sub(t),l=Ae(1e-4,a.length());a.normalize();let c=(l*l+s*s-o*o)/(2*l),h=Vr(Ae(84e-6,s*s-c*c));r.addScaledVector(a,-r.dot(a)).normalize();let f=t.clone().addScaledVector(a,c).addScaledVector(r,h);Pd(i,t,f,s),Pd(e,f,n,o)}function Ex(){
@@ -4353,6 +4383,26 @@ function buildLauncher(){
    const m=arcadeMesh(group,ca,0x1e3137);m.scale.set(.088,.25,.106);m.position.set(0,-.145,z);m.rotation.x=.17
  }
  const sight=arcadeMesh(group,ca,0xffb837);sight.position.set(0,.125,-.45);sight.scale.set(.035,.09,.04);
+ // First-person mitts follow the same local grip points through recoil and pitch.
+ const hands=new dr();group.add(hands);group.userData.hands=hands;
+ function oval(x,y,z,w,h,d,c){
+   const m=arcadeMesh(hands,Tn,c);m.scale.set(w,h,d);m.position.set(x,y,z);return m
+ }
+ function sleeve(a,b,r,color){
+   const v=b.clone().sub(a),m=arcadeMesh(hands,mt,color);
+   m.position.copy(a).lerp(b,.5);m.scale.set(r,v.length()+.025,r);
+   m.quaternion.setFromUnitVectors(et(0,1,0),v.normalize())
+ }
+ for(const side of [-1,1]){
+   const z=side<0?-.38:.07;
+   const wrist=et(.097*side,-.195,z+.042),arm=et(side<0?-.81:.46,-.58,z+.39);
+   sleeve(arm,wrist,.153,0xf3ab24);
+   sleeve(wrist.clone().lerp(arm,.12),wrist.clone().lerp(arm,.25),.176,0x265757);
+   sleeve(wrist.clone().lerp(arm,.1),wrist.clone().lerp(arm,.13),.18,0xffdc80);
+   oval(.066*side,-.167,z,.17,.197,.18,0xffbe37);
+   for(let i=0;i<3;i++)oval(.006*side,-.117-.05*i,z-.047,.151,.063,.091,0xffc94a);
+   oval(.084*side,-.09,z+.025,.082,.159,.096,0xffce52).rotation.z=side*.32
+ }
  return group
 }
 function placeLauncher(){
@@ -4365,14 +4415,15 @@ function placeLauncher(){
  const right=et(1,0,0).applyQuaternion(vt.quaternion),up=et(0,1,0).applyQuaternion(vt.quaternion);
  const kick=Math.max(0,a.cool-.72)*.46;
  if(eye){
-   const w=Math.min(1,vt.aspect*1.35);
-   g.position.copy(origin).addScaledVector(right,.34*w).addScaledVector(up,-.31).addScaledVector(dir,.29-kick);
-   g.scale.setScalar(.76)
+   g.userData.hands.visible=true;const w=Math.min(1,vt.aspect*1.43);
+   g.position.copy(origin).addScaledVector(right,.208*w).addScaledVector(up,-.184).addScaledVector(dir,.54-kick*.42);
+   g.scale.setScalar(.69)
  }else{
-   g.position.set(ge.x+.47*oe(Oe),ge.y-.44+$t.lift-.22*$t.crouch,ge.z+.47*ee(Oe)).addScaledVector(dir,.06-kick);
-   g.scale.setScalar(1)
+   g.userData.hands.visible=false;
+   g.position.set(ge.x,ge.y-.51+$t.lift-.22*$t.crouch,ge.z).addScaledVector(right,.086).addScaledVector(dir,.232-kick*.5);
+   g.scale.setScalar(.72)
  }
- g.quaternion.copy(vt.quaternion);g.rotateX(eye?.068:.01)
+ g.quaternion.copy(vt.quaternion);g.rotateX(eye?.068:.01);if(!eye&&naiwaPlayer&&_i)naiwaPlayer.hold(g)
 }
 function arcadeAim(origin,dir,limit){
  let best=webTrace(origin,dir,limit);
@@ -4501,7 +4552,8 @@ function splitFace(poly,plane){
  return [inside,outside]
 }
 function fracture(point,dir=vt.getWorldDirection(et())){
- if(hallAt(point.x,point.z,point.y,false))return 0;
+ // Never carve scenery around a ground or stair contact.
+ if(point.y<=Hn(point.x,point.z,point.y)+.16||hallAt(point.x,point.z,point.y,false))return 0;
  const h=planHall(point,dir),P=h.p,groups=new Map(),a=arcade;
  const rim=Array.from({length:33},(_,i)=>{
    const angle=2*Math.PI*(i+Math.random()*.48)/33,r=2.03+Math.random()*.57+(i%2)*.23;
@@ -4584,17 +4636,6 @@ function fracture(point,dir=vt.getWorldDirection(et())){
  }
  if(!count)return 0;
  if(h.room)furnish(h);
- const edgeMat=arcade.edgeMat??=new wl({side:2});
- const edge=[];
- for(let i=0;i<rim.length;i++){
-   const b=rim[i],c=rim[(i+1)%rim.length];
-   const pt=(q,d,f)=>h.point(q[0]*f,Math.max(h.room?h.floor:-Infinity,P.y+q[1]*f),d);
-   const tint=[.37,.29,.22].map(v=>v*(.6+Math.random()*.55));
-   for(const [d,e,f,g] of [[-.05,.18,1.02,.94],[.18,h.room?1:1.28,.94,1.03]]){
-     edge.push({vertices:[pt(b,d,f),pt(c,d,f),pt(c,e,g),pt(b,e,g)].map(v=>[v,0,0]),tint})
-   }
- }
- groups.set(edgeMat,(groups.get(edgeMat)||[]).concat(edge));
  for(const [mat,faces] of groups){
    if(!faces.length)continue;
    const xyz=[],colors=[],uvs=[],idx=[];
@@ -4638,8 +4679,8 @@ function burstArcade(point,dir){
  const a=arcade,broken=fracture(point,dir);
  a.burst.position.copy(point);a.burst.visible=true;a.flash=0;
  window.arcadeSound?.(true);
- for(let j=0;j<12;j++)puff(point,j<6);
- for(let j=0;j<(broken?(lite?22:42):9);j++){
+ for(let j=0;j<12;j++)puff(point,broken&&j<6);
+ for(let j=0;j<(broken?(lite?22:42):0);j++){
    let b=a.debris.find(v=>!v.visible);
    if(!b){
      if(a.debris.length>=(lite?44:84))break;
